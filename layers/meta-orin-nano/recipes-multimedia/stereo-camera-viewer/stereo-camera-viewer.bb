@@ -20,6 +20,14 @@ RDEPENDS:${PN} = " \
     gstreamer1.0-plugins-nvarguscamerasrc \
     gstreamer1.0-plugins-nvvidconv \
     gstreamer1.0-plugins-base \
+    gstreamer1.0-plugins-good-jpeg \
+    gstreamer1.0-plugins-good-rtp \
+    gstreamer1.0-plugins-good-rtpmanager \
+    gstreamer1.0-plugins-bad-jpegformat \
+    gstreamer1.0-rtsp-server \
+    gstreamer1.0-rtsp-server-meta \
+    gstreamer1.0-python \
+    python3-pygobject \
 "
 
 do_install() {

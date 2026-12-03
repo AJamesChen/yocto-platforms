@@ -240,10 +240,12 @@ remains readable on a 4K monitor. The image also selects NVIDIA's dual-IMX219
 device-tree overlay and includes the `nv_imx219` kernel module for stereo camera
 modules connected to both CSI ports. The image also runs a headless web viewer
 on port 8080 with left/right streams, chessboard stereo calibration, and a
-depth preview in meters; see the
+depth preview in meters. It also publishes RTSP streams on port 8554 for
+headless playback from a host. The camera guide covers stream testing and the
+Mender OTA install, verification, and commit steps; see the
 [dual IMX219 camera guide](docs/jetson-imx219-dual-camera.md). The template enables
-`empty-root-password` and `allow-root-login` for development, which must be
-removed for production.
+root login with the development password `admin`; replace it and review SSH
+access before production.
 
 The Orin Nano template also enables Mender's classic A/B update scheme using
 the Wrynose `meta-mender`, `meta-mender-community`, and `meta-openembedded`
@@ -274,9 +276,8 @@ before removing the card. The `meta-tegra` [flashing guide](https://github.com/O
 describes the package and recovery-mode requirements.
 
 The Raspberry Pi Scarthgap configuration uses `debug-tweaks`; the Orin Nano
-Wrynose configuration uses `empty-root-password` and `allow-root-login`.
-Remove the applicable development features and review SSH access before
-producing a production image.
+Wrynose configuration uses `allow-root-login` and the development root password
+`admin`. Replace it and review SSH access before producing a production image.
 
 [kas-install]: https://kas.readthedocs.io/en/latest/userguide/getting-started.html
 [yocto-requirements]: https://docs.yoctoproject.org/scarthgap/ref-manual/system-requirements.html

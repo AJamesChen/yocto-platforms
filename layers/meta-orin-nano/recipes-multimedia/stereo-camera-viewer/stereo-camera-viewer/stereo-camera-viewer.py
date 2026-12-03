@@ -13,6 +13,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import cv2
 import numpy as np
+import gi
+
+gi.require_version("Gst", "1.0")
+gi.require_version("GstRtspServer", "1.0")
+from gi.repository import GLib, Gst, GstRtspServer
 
 WIDTH, HEIGHT, FPS = 640, 480, 15
 NUM_DISPARITIES = 96
@@ -359,6 +364,53 @@ def disparity_worker():
         time.sleep(0.05)
 
 
+def start_rtsp_server(port=8554):
+    """Publish the captured feeds without opening the cameras again."""
+    Gst.init(None)
+    server = GstRtspServer.RTSPServer()
+    server.set_service(str(port))
+    mounts = server.get_mount_points()
+    for path, channel in (("/left", "left"), ("/right", "right"), ("/stereo", "stereo")):
+        factory = GstRtspServer.RTSPMediaFactory()
+        factory.set_shared(True)
+        factory.set_launch('( appsrc name=source is-live=true format=time do-timestamp=true caps="image/jpeg,framerate=15/1" ! jpegparse ! rtpjpegpay name=pay0 pt=26 )')
+
+        def configure(_factory, media, feed_channel=channel):
+            source = media.get_element().get_child_by_name("source")
+            timestamp = {"pts": 0}
+
+            def feed(appsrc, _length):
+                with frame_lock:
+                    if feed_channel == "stereo":
+                        left_jpeg = frames.get("left")
+                        right_jpeg = frames.get("right")
+                        image = None
+                    else:
+                        image = frames.get(feed_channel)
+                if feed_channel == "stereo" and left_jpeg and right_jpeg:
+                    left = cv2.imdecode(np.frombuffer(left_jpeg, np.uint8), cv2.IMREAD_COLOR)
+                    right = cv2.imdecode(np.frombuffer(right_jpeg, np.uint8), cv2.IMREAD_COLOR)
+                    if left is not None and right is not None:
+                        image = encode(cv2.hconcat((left, right)))
+                if not image:
+                    return
+                buffer = Gst.Buffer.new_allocate(None, len(image), None)
+                buffer.fill(0, image)
+                buffer.pts = timestamp["pts"]
+                buffer.dts = timestamp["pts"]
+                buffer.duration = Gst.SECOND // FPS
+                timestamp["pts"] += buffer.duration
+                appsrc.emit("push-buffer", buffer)
+
+            source.connect("need-data", feed)
+
+        factory.connect("media-configure", configure)
+        mounts.add_factory(path, factory)
+    server.attach(None)
+    logging.info("RTSP streams on port %d: /left, /right, /stereo", port)
+    return server
+
+
 PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Orin Nano stereo camera</title><style>
 body{font:16px sans-serif;background:#15191f;color:#eee;margin:1rem}
@@ -517,6 +569,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--rtsp-port", type=int, default=8554)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
@@ -534,9 +587,12 @@ def main():
     threading.Thread(target=capture, args=(0, "left"), daemon=True).start()
     threading.Thread(target=capture, args=(1, "right"), daemon=True).start()
     threading.Thread(target=disparity_worker, daemon=True).start()
+    rtsp_server = start_rtsp_server(args.rtsp_port)
     logging.info("Calibration file: %s", CALIBRATION_PATH)
     logging.info("Open http://<device-ip>:%d/ to view stereo and depth", args.port)
-    ThreadingHTTPServer((args.bind, args.port), Handler).serve_forever()
+    http_server = ThreadingHTTPServer((args.bind, args.port), Handler)
+    threading.Thread(target=http_server.serve_forever, daemon=True).start()
+    GLib.MainLoop().run()
 
 
 if __name__ == "__main__":

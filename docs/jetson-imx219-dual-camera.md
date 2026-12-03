@@ -39,7 +39,35 @@ For example, with the board at `192.168.68.53`, use
 `http://192.168.68.53:8080/`. The page shows the left and right feeds, plus a
 relative disparity preview until a stereo calibration is loaded. After
 calibration, it shows a color-coded depth map in meters. The app requires both
-cameras and the NVIDIA Argus daemon; check it with:
+cameras and the NVIDIA Argus daemon.
+
+The same boot-enabled service also publishes RTSP streams on port 8554. Open
+one of these URLs in VLC or another RTSP client on the same network:
+
+```text
+rtsp://<jetson-ip>:8554/stereo
+rtsp://<jetson-ip>:8554/left
+rtsp://<jetson-ip>:8554/right
+```
+
+`/stereo` is a side-by-side image. Allow TCP port 8554 through the Jetson
+firewall if one is enabled. The RTSP endpoints use the same camera capture as
+the web preview, so both services do not open the sensors independently.
+
+From a host with FFmpeg installed, verify the stereo endpoint without a
+browser:
+
+```sh
+ffprobe -v error -rw_timeout 8000000 -rtsp_transport tcp \
+  -show_entries stream=codec_name,width,height,avg_frame_rate \
+  -of default=noprint_wrappers=1 rtsp://JETSON_IP:8554/stereo
+```
+
+For the default capture settings, expect MJPEG at 1280x480 and 15 fps. Use
+`ffplay -rtsp_transport tcp rtsp://JETSON_IP:8554/stereo` to view it. `/left`
+and `/right` expose the individual 640x480 camera feeds.
+
+Check both services and the RTSP startup message with:
 
 ```sh
 systemctl status nvargus-daemon stereo-camera-viewer --no-pager
@@ -58,12 +86,67 @@ works only after booting the image that contains the `stereo-camera-viewer`
 service; an SSH tunnel cannot provide the viewer when the service is absent or
 stopped.
 
+## Build, install, and verify a Mender OTA update
+
+Build the Orin Nano image from the `yocto-platforms` repository:
+
+```sh
+./scripts/build-orin-nano.sh
+```
+
+The Mender artifact is written under
+`build/orin-nano/build/tmp/deploy/images/jetson-orin-nano-devkit/`. Transfer it
+to `/tmp` on the Jetson; `/data` is a small partition and will not hold the
+artifact:
+
+```sh
+scp build/orin-nano/build/tmp/deploy/images/jetson-orin-nano-devkit/core-image-orin-nano-jetson-orin-nano-devkit.mender \
+  root@JETSON_IP:/tmp/
+```
+
+Install and reboot from an SSH session on the Jetson:
+
+```sh
+mender-update install /tmp/core-image-orin-nano-jetson-orin-nano-devkit.mender
+reboot
+```
+
+The install reports that it is installed but uncommitted and requests a reboot.
+After the board returns, check that it booted from the other rootfs slot and
+that the camera service is healthy:
+
+```sh
+findmnt /
+nvbootctrl -t rootfs dump-slots-info
+systemctl is-active stereo-camera-viewer
+journalctl -u stereo-camera-viewer -b -n 30 --no-pager
+```
+
+Run the `ffprobe` check above from the host. Commit only after the updated
+stream works:
+
+```sh
+mender-update commit
+mender-update show-artifact
+```
+
+If the updated system fails verification, use `mender-update rollback` instead
+of committing. The build includes the RTSP GStreamer plugins and the Tegra
+Mender verifier integration needed to keep the update pending until commit or
+rollback.
+
 ## Chessboard calibration
 
 The viewer defaults to a board with 9 inner corners across, 6 down, and
 25 mm-wide squares. Use a printed board with those dimensions, or change the
 settings in the page to match the board. Measure the printed squares; the
 entered size sets the scale of the depth values.
+
+You can use this [9 × 6 inner-corner checkerboard SVG](assets/imx219-stereo-checkerboard.svg).
+It has 10 × 7 squares with nominal 25 mm cells. For monitor use, open the SVG
+at 100% zoom and measure a cell on the physical screen; enter that measured
+size in the viewer because browser and display scaling can change the actual
+cell size. Avoid moiré, reflections, and screen glare.
 
 1. Keep the board still and visible in both feeds. Capture at least 12 pairs
    with the board at different distances, tilts, and positions across the
