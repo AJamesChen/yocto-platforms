@@ -378,8 +378,16 @@ def start_rtsp_server(port=8554):
         def configure(_factory, media, feed_channel=channel):
             source = media.get_element().get_child_by_name("source")
             timestamp = {"pts": 0}
+            next_frame_time = {"value": 0.0}
 
             def feed(appsrc, _length):
+                now = time.monotonic()
+                delay = next_frame_time["value"] - now
+                if delay > 0:
+                    time.sleep(delay)
+                now = time.monotonic()
+                next_frame_time["value"] = now + 1 / FPS
+
                 with frame_lock:
                     if feed_channel == "stereo":
                         left_jpeg = frames.get("left")
